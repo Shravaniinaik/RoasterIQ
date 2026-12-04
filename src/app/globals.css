@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #FAF9F6;
+  --bg-surface: #FFFFFF;
+  --bg-stone: #F4F2ED;
+  --bg-stone-hover: #ECE9E1;
+  --border-beige: #E6E2D8;
+  --border-strong: #D5CFC2;
+  --text-charcoal: #1E2421;
+  --text-muted: #5C6460;
+  --text-subtle: #7B827E;
+  --accent-sage: #3F5E51;
+  --accent-sage-hover: #324C41;
+  --accent-sage-soft: #EBF1EE;
+  --status-warn-fg: #9A5B13;
+  --status-warn-bg: #FEF6E6;
+  --status-warn-border: #F0D9A8;
+  --status-crit-fg: #A83232;
+  --status-crit-bg: #FDF0F0;
+  --status-crit-border: #EEC2C2;
+}
+
+@theme inline {
+  --color-background: var(--bg-canvas);
+  --color-foreground: var(--text-charcoal);
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-charcoal);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  overflow-x: hidden;
+}
+
+/* Restrained custom scrollbars for horizontal roster grid */
+.roster-scroll::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+.roster-scroll::-webkit-scrollbar-track {
+  background: #F4F2ED;
+}
+.roster-scroll::-webkit-scrollbar-thumb {
+  background: #CFCAC0;
+  border-radius: 4px;
+}
+.roster-scroll::-webkit-scrollbar-thumb:hover {
+  background: #B5AFA3;
+}

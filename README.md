@@ -8,7 +8,7 @@ RosterIQ is a full-stack workforce scheduling, SLA coverage validation, and busi
 
 ## Live Deployment & Repository
 
-- **Live Application URL:** *Pending Vercel + Supabase production deploy*
+- **Live Application URL:** https://rosteriq-workforce-management.vercel.app
 - **GitHub Repository:** https://github.com/Shravaniinaik/RoasterIQ
 
 ---
@@ -40,10 +40,10 @@ Customer experience operations teams manage 30+ specialists across multiple oper
 
 - **Frontend:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, Lucide Icons, Recharts
 - **Backend:** Next.js Server Components & Route Handlers (`/api/*`) with Zod validation
-- **Database:** Supabase PostgreSQL with Row Level Security (RLS) + server-side `service_role` access (and a local relational JSON fallback `.local-db/rosteriq.json` when Supabase env vars are unconfigured during offline dev/testing)
+- **Database:** Hosted PostgreSQL (Neon PostgreSQL in production via `pg` adapter; also 100% compatible with Supabase PostgreSQL via `@supabase/supabase-js` + RLS migration, plus local JSON fallback `.local-db/rosteriq.json` for offline dev)
 - **Export:** ExcelJS (`.xlsx` multi-sheet workbooks) & RFC-4180 CSV
 - **Testing:** Vitest (unit & scheduling scenario suite) + Browser QA across 1440px, 1024px, 768px, 390px, and 360px
-- **Hosting:** Vercel + Supabase
+- **Hosting:** Vercel (`https://rosteriq-workforce-management.vercel.app`) + Neon PostgreSQL
 
 ---
 

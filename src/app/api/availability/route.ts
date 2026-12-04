@@ -209,7 +209,7 @@ export async function POST(req: Request) {
           });
           return { record: lr, impact };
         } else {
-          const { data: lr, error } = await ctx.client
+          const { data: lrRaw, error } = await ctx.client
             .from("leave_requests")
             .update({
               status: body.status,
@@ -221,6 +221,7 @@ export async function POST(req: Request) {
             .select("*")
             .single();
           if (error) throw new Error(error.message);
+          const lr = lrRaw as LeaveRequest;
 
           if (body.status === "approved") {
             // Update draft roster entries in Supabase
@@ -341,13 +342,13 @@ export async function POST(req: Request) {
       return { record: row, impact: [] };
     });
 
-    // For Supabase mode, re-run validation on periods so DB validation_summary stays fresh
+    // For remote DB modes (Supabase / Neon Postgres), re-run validation on periods so DB validation_summary stays fresh
     if (result.impact.length === 0) {
       const { mode, dataset } = await loadWorkspaceDataset();
-      if (mode === "supabase") {
+      if (mode !== "local") {
         const freshImpact = await revalidateAffectedPeriods(dataset);
         await mutateDataset(async (ctx) => {
-          if (ctx.mode !== "supabase") return;
+          if (ctx.mode === "local") return;
           for (const p of dataset.roster_periods) {
             await ctx.client
               .from("roster_periods")

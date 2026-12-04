@@ -29,7 +29,7 @@ export async function GET() {
 export async function POST() {
   try {
     const mode = getStorageMode();
-    if (mode === "supabase") {
+    if (mode !== "local") {
       await seedSupabaseIdempotent();
     } else {
       const seed = buildSeedDataset();

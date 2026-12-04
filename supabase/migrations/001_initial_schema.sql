@@ -321,21 +321,23 @@ DO $$
 DECLARE
   tbl TEXT;
 BEGIN
-  FOREACH tbl IN ARRAY ARRAY[
-    'pods', 'employees', 'processes', 'employee_skills',
-    'holiday_calendars', 'public_holidays', 'brands', 'brand_processes',
-    'working_rules', 'employee_assignments', 'employee_availability',
-    'leave_requests', 'roster_periods', 'roster_entries',
-    'roster_assignments', 'simulation_scenarios', 'simulation_changes',
-    'audit_logs'
-  ] LOOP
-    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY;', tbl);
-    EXECUTE format('DROP POLICY IF EXISTS "demo_read_%I" ON public.%I;', tbl, tbl);
-    IF tbl <> 'audit_logs' THEN
-      EXECUTE format(
-        'CREATE POLICY "demo_read_%I" ON public.%I FOR SELECT TO anon, authenticated USING (true);',
-        tbl, tbl
-      );
-    END IF;
-  END LOOP;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    FOREACH tbl IN ARRAY ARRAY[
+      'pods', 'employees', 'processes', 'employee_skills',
+      'holiday_calendars', 'public_holidays', 'brands', 'brand_processes',
+      'working_rules', 'employee_assignments', 'employee_availability',
+      'leave_requests', 'roster_periods', 'roster_entries',
+      'roster_assignments', 'simulation_scenarios', 'simulation_changes',
+      'audit_logs'
+    ] LOOP
+      EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY;', tbl);
+      EXECUTE format('DROP POLICY IF EXISTS "demo_read_%I" ON public.%I;', tbl, tbl);
+      IF tbl <> 'audit_logs' THEN
+        EXECUTE format(
+          'CREATE POLICY "demo_read_%I" ON public.%I FOR SELECT TO anon, authenticated USING (true);',
+          tbl, tbl
+        );
+      END IF;
+    END LOOP;
+  END IF;
 END $$;

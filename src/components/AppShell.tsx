@@ -113,7 +113,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 font-medium text-[#37403B]">
                   <Database className="h-3.5 w-3.5 text-[#3F5E51]" />
-                  {storageMode === "supabase" ? "Supabase PG" : "Local Store"}
+                  {storageMode === "supabase"
+                    ? "Supabase PG"
+                    : storageMode === "postgres"
+                      ? "Neon Postgres"
+                      : "Local Store"}
                 </span>
                 <button
                   type="button"
@@ -171,7 +175,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="border-t border-[#E6E2D8] px-4 py-3 text-xs text-[#5C6460]">
               <div className="flex items-center justify-between">
                 <span>
-                  {storageMode === "supabase" ? "Supabase PostgreSQL" : "Local Store"}
+                  {storageMode === "supabase"
+                    ? "Supabase PostgreSQL"
+                    : storageMode === "postgres"
+                      ? "Neon PostgreSQL"
+                      : "Local Store"}
                 </span>
                 <span>
                   {activeEmpCount} staff · {activeBrandCount} brands

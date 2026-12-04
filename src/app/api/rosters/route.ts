@@ -111,7 +111,7 @@ export async function POST(req: Request) {
             .insert(generated.period);
           if (pErr) throw new Error(pErr.message);
 
-          const chunkInsert = async (table: string, rows: unknown[]) => {
+          const chunkInsert = async (table: string, rows: object[]) => {
             for (let i = 0; i < rows.length; i += 250) {
               const { error } = await ctx.client
                 .from(table)

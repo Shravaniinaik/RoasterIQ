@@ -22,33 +22,69 @@ import type {
   WorkingRule,
   WorkspaceDataset,
 } from "@/lib/types";
+import { PgDbClient, getPgClient } from "./pg-client";
 import { buildSeedDataset } from "./seed-data";
 
-export type StorageBackendMode = "supabase" | "local";
+export type StorageBackendMode = "supabase" | "postgres" | "local";
+export type RemoteDbClient = SupabaseClient | PgDbClient;
+
+function getPostgresConnectionString(): string | null {
+  const url =
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_URL ||
+    process.env.POSTGRES_PRISMA_URL ||
+    "";
+  return url.trim() ? url.trim() : null;
+}
 
 export function getStorageMode(): StorageBackendMode {
   const explicit = process.env.ROSTERIQ_STORAGE_MODE;
+  if (explicit === "local") return "local";
+
   const hasSupabase =
     Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL) &&
     Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY) &&
     !process.env.NEXT_PUBLIC_SUPABASE_URL?.includes("your-project-ref");
 
-  if (explicit === "local") return "local";
   if (hasSupabase) return "supabase";
+  if (getPostgresConnectionString()) return "postgres";
   return "local";
 }
 
-function getSupabaseAdmin(): SupabaseClient {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !serviceKey) {
-    throw new Error(
-      "Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY for Supabase store."
-    );
+function getRemoteClient(): { mode: "supabase" | "postgres"; client: RemoteDbClient } {
+  const mode = getStorageMode();
+  if (mode === "supabase") {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+    const client = createClient(url, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    return { mode: "supabase", client };
   }
-  return createClient(url, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  const pgUrl = getPostgresConnectionString();
+  if (!pgUrl) {
+    throw new Error("Missing PostgreSQL DATABASE_URL / POSTGRES_URL.");
+  }
+  return { mode: "postgres", client: getPgClient(pgUrl) };
+}
+
+let pgSchemaEnsured = false;
+async function ensurePostgresSchema(client: PgDbClient): Promise<void> {
+  if (pgSchemaEnsured) return;
+  const check = await client.pool.query(
+    `SELECT to_regclass('public.employees') AS tbl`
+  );
+  if (!check.rows[0]?.tbl) {
+    const migrationPath = path.join(
+      process.cwd(),
+      "supabase",
+      "migrations",
+      "001_initial_schema.sql"
+    );
+    const sql = fs.readFileSync(migrationPath, "utf8");
+    await client.pool.query(sql);
+  }
+  pgSchemaEnsured = true;
 }
 
 const LOCAL_DB_PATH = path.join(process.cwd(), ".local-db", "rosteriq.json");
@@ -75,8 +111,7 @@ function saveLocalDb(data: WorkspaceDataset): void {
   fs.writeFileSync(LOCAL_DB_PATH, JSON.stringify(data, null, 2), "utf8");
 }
 
-async function fetchAllRows<T>(client: SupabaseClient, table: string): Promise<T[]> {
-  // Fetch in pages of 1000 to avoid Supabase default 1000-row cap on roster_entries/assignments
+async function fetchAllRows<T>(client: RemoteDbClient, table: string): Promise<T[]> {
   const all: T[] = [];
   let from = 0;
   const pageSize = 1000;
@@ -85,7 +120,7 @@ async function fetchAllRows<T>(client: SupabaseClient, table: string): Promise<T
       .from(table)
       .select("*")
       .range(from, from + pageSize - 1);
-    if (error) throw new Error(`Supabase select failed on ${table}: ${error.message}`);
+    if (error) throw new Error(`Database select failed on ${table}: ${error.message}`);
     const chunk = (data ?? []) as T[];
     all.push(...chunk);
     if (chunk.length < pageSize) break;
@@ -103,7 +138,12 @@ export async function loadWorkspaceDataset(): Promise<{
     return { mode, dataset: ensureLocalDb() };
   }
 
-  const client = getSupabaseAdmin();
+  const remote = getRemoteClient();
+  if (remote.mode === "postgres") {
+    await ensurePostgresSchema(remote.client as PgDbClient);
+  }
+  const client = remote.client;
+
   const [
     pods,
     employees,
@@ -144,7 +184,6 @@ export async function loadWorkspaceDataset(): Promise<{
     fetchAllRows<AuditLog>(client, "audit_logs"),
   ]);
 
-  // Auto-seed idempotently on very first visit if database is completely empty
   if (pods.length === 0 && employees.length === 0 && brands.length === 0) {
     const seeded = await seedSupabaseIdempotent(client);
     return { mode, dataset: seeded };
@@ -176,12 +215,17 @@ export async function loadWorkspaceDataset(): Promise<{
 }
 
 export async function seedSupabaseIdempotent(
-  existingClient?: SupabaseClient
+  existingClient?: RemoteDbClient
 ): Promise<WorkspaceDataset> {
-  const client = existingClient ?? getSupabaseAdmin();
+  const remote = existingClient
+    ? { mode: getStorageMode(), client: existingClient }
+    : getRemoteClient();
+  if (remote.client instanceof PgDbClient) {
+    await ensurePostgresSchema(remote.client);
+  }
+  const client = remote.client;
   const seed = buildSeedDataset();
 
-  // Insert pods first with lead_employee_id = null to avoid circular FK before employees exist
   const podsWithoutLeads = seed.pods.map((p) => ({ ...p, lead_employee_id: null }));
   const { error: podErr } = await client
     .from("pods")
@@ -193,7 +237,6 @@ export async function seedSupabaseIdempotent(
     .upsert(seed.employees, { onConflict: "id" });
   if (empErr) throw new Error(`Seed employees failed: ${empErr.message}`);
 
-  // Update pod leads now that employees exist
   for (const p of seed.pods) {
     if (p.lead_employee_id) {
       const { error } = await client
@@ -204,18 +247,18 @@ export async function seedSupabaseIdempotent(
     }
   }
 
-  const steps: Array<{ table: string; rows: unknown[] }> = [
-    { table: "processes", rows: seed.processes },
-    { table: "employee_skills", rows: seed.employee_skills },
-    { table: "holiday_calendars", rows: seed.holiday_calendars },
-    { table: "public_holidays", rows: seed.public_holidays },
-    { table: "brands", rows: seed.brands },
-    { table: "brand_processes", rows: seed.brand_processes },
-    { table: "working_rules", rows: seed.working_rules },
-    { table: "employee_assignments", rows: seed.employee_assignments },
-    { table: "employee_availability", rows: seed.employee_availability },
-    { table: "leave_requests", rows: seed.leave_requests },
-    { table: "roster_periods", rows: seed.roster_periods },
+  const steps: Array<{ table: string; rows: Record<string, unknown>[] }> = [
+    { table: "processes", rows: seed.processes as unknown as Record<string, unknown>[] },
+    { table: "employee_skills", rows: seed.employee_skills as unknown as Record<string, unknown>[] },
+    { table: "holiday_calendars", rows: seed.holiday_calendars as unknown as Record<string, unknown>[] },
+    { table: "public_holidays", rows: seed.public_holidays as unknown as Record<string, unknown>[] },
+    { table: "brands", rows: seed.brands as unknown as Record<string, unknown>[] },
+    { table: "brand_processes", rows: seed.brand_processes as unknown as Record<string, unknown>[] },
+    { table: "working_rules", rows: seed.working_rules as unknown as Record<string, unknown>[] },
+    { table: "employee_assignments", rows: seed.employee_assignments as unknown as Record<string, unknown>[] },
+    { table: "employee_availability", rows: seed.employee_availability as unknown as Record<string, unknown>[] },
+    { table: "leave_requests", rows: seed.leave_requests as unknown as Record<string, unknown>[] },
+    { table: "roster_periods", rows: seed.roster_periods as unknown as Record<string, unknown>[] },
   ];
 
   for (const s of steps) {
@@ -224,8 +267,7 @@ export async function seedSupabaseIdempotent(
     if (error) throw new Error(`Seed ${s.table} failed: ${error.message}`);
   }
 
-  // Batch upsert roster entries and assignments
-  const batchUpsert = async (table: string, rows: unknown[]) => {
+  const batchUpsert = async (table: string, rows: Record<string, unknown>[]) => {
     const chunkSize = 250;
     for (let i = 0; i < rows.length; i += chunkSize) {
       const chunk = rows.slice(i, i + chunkSize);
@@ -234,12 +276,20 @@ export async function seedSupabaseIdempotent(
     }
   };
 
-  await batchUpsert("roster_entries", seed.roster_entries);
-  await batchUpsert("roster_assignments", seed.roster_assignments);
+  await batchUpsert(
+    "roster_entries",
+    seed.roster_entries as unknown as Record<string, unknown>[]
+  );
+  await batchUpsert(
+    "roster_assignments",
+    seed.roster_assignments as unknown as Record<string, unknown>[]
+  );
   if (seed.audit_logs.length > 0) {
     const { error } = await client
       .from("audit_logs")
-      .upsert(seed.audit_logs, { onConflict: "id" });
+      .upsert(seed.audit_logs as unknown as Record<string, unknown>[], {
+        onConflict: "id",
+      });
     if (error) throw new Error(`Seed audit_logs failed: ${error.message}`);
   }
 
@@ -250,7 +300,7 @@ export async function mutateDataset<T>(
   mutator: (
     ctx:
       | { mode: "local"; db: WorkspaceDataset }
-      | { mode: "supabase"; client: SupabaseClient }
+      | { mode: "supabase" | "postgres"; client: RemoteDbClient }
   ) => Promise<T>
 ): Promise<T> {
   const mode = getStorageMode();
@@ -260,14 +310,17 @@ export async function mutateDataset<T>(
     saveLocalDb(db);
     return res;
   }
-  const client = getSupabaseAdmin();
-  return mutator({ mode: "supabase", client });
+  const remote = getRemoteClient();
+  if (remote.mode === "postgres") {
+    await ensurePostgresSchema(remote.client as PgDbClient);
+  }
+  return mutator({ mode: remote.mode, client: remote.client });
 }
 
 export async function appendAuditLog(
   ctx:
     | { mode: "local"; db: WorkspaceDataset }
-    | { mode: "supabase"; client: SupabaseClient },
+    | { mode: "supabase" | "postgres"; client: RemoteDbClient },
   log: Omit<AuditLog, "id" | "created_at">
 ): Promise<void> {
   const row: AuditLog = {
@@ -279,5 +332,5 @@ export async function appendAuditLog(
     ctx.db.audit_logs.unshift(row);
     return;
   }
-  await ctx.client.from("audit_logs").insert(row);
+  await ctx.client.from("audit_logs").insert(row as unknown as Record<string, unknown>);
 }

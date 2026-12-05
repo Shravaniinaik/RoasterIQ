@@ -10,6 +10,7 @@ RosterIQ is a full-stack workforce scheduling, SLA coverage validation, and busi
 
 - **Live Application URL:** https://rosteriq-workforce-management.vercel.app
 - **GitHub Repository:** https://github.com/Shravaniinaik/RoasterIQ
+- **Demo Walkthrough Video:** [`demo/rosteriq-demo-walkthrough.mp4`](https://github.com/Shravaniinaik/RoasterIQ/blob/main/demo/rosteriq-demo-walkthrough.mp4) *(2m 50s live production walkthrough across all 8 modules)*
 
 ---
 
